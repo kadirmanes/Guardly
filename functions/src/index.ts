@@ -1,11 +1,16 @@
 import * as admin from 'firebase-admin';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { defineSecret } from 'firebase-functions/params';
+import { defineSecret, defineString } from 'firebase-functions/params';
 import { Resend } from 'resend';
 
 admin.initializeApp();
 
+export { journeySentinel } from './sentinel';
+
 const resendApiKey = defineSecret('RESEND_API_KEY');
+// Resend'de doğrulanmış alan adından gönderici, ör. "Guardly <bildirim@alanadiniz.com>".
+// Ayarlanmazsa Resend'in test adresi kullanılır (yalnızca hesabın kendi e-postasına gider).
+const resendFrom = defineString('RESEND_FROM', { default: 'Guardly <onboarding@resend.dev>' });
 
 /**
  * Yeni watchRequest belgesi oluştuğunda arkadaşa e-posta gönderir.
@@ -31,23 +36,23 @@ export const onFriendRequestCreated = onDocumentCreated(
 
     try {
       await resend.emails.send({
-        from: 'Gölge Arkadaş <onboarding@resend.dev>',
+        from: resendFrom.value(),
         to: toEmail,
-        subject: `${fromDisplayName} seni arkadaş listesine eklemek istiyor`,
+        subject: `${escapeHtml(fromDisplayName)} seni Guardly'de arkadaş listesine eklemek istiyor`,
         html: `
           <div style="font-family:-apple-system,sans-serif;max-width:480px;margin:0 auto;background:#0f0f0f;color:#e4e4e7;padding:32px;border-radius:16px;">
             <div style="display:flex;align-items:center;gap:10px;margin-bottom:24px;">
               <div style="width:36px;height:36px;background:#10b981;border-radius:10px;display:flex;align-items:center;justify-content:center;">
                 <span style="color:#000;font-size:20px;">🛡️</span>
               </div>
-              <span style="font-size:20px;font-weight:700;color:#fff;">Gölge Arkadaş</span>
+              <span style="font-size:20px;font-weight:700;color:#fff;">Guardly</span>
             </div>
 
             <div style="background:#18181b;border:1px solid #27272a;border-radius:12px;padding:20px;margin-bottom:20px;">
               <p style="margin:0 0 8px;font-size:16px;color:#fff;">
-                <strong style="color:#10b981;">${fromDisplayName}</strong> sana arkadaşlık isteği gönderdi.
+                <strong style="color:#10b981;">${escapeHtml(fromDisplayName)}</strong> sana arkadaşlık isteği gönderdi.
               </p>
-              <p style="margin:0;font-size:13px;color:#71717a;">${fromEmail}</p>
+              <p style="margin:0;font-size:13px;color:#71717a;">${escapeHtml(fromEmail)}</p>
             </div>
 
             <p style="color:#a1a1aa;font-size:14px;line-height:1.6;margin-bottom:20px;">
@@ -67,3 +72,12 @@ export const onFriendRequestCreated = onDocumentCreated(
     }
   }
 );
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}

@@ -1,32 +1,29 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- ─── İzinler ─────────────────────────────────────────────────────── -->
+    <!-- ─── İzinler ───────────────────────────────────────────────────────
+         Her iznin Google Play için gerekçesi docs/play-store/izinler.md içinde. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-    <!-- Konum -->
+    <!-- Konum: yolculuk sırasında izleyicilere canlı konum. Arka planda takip, kullanıcının
+         başlattığı ön plan hizmetiyle yapılır; ACCESS_BACKGROUND_LOCATION gerekmez. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
-    <!-- Kamera + ses kaydı (kanıt kaydı) -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Yolculuk koruma hizmeti (ekran kapalıyken konum + düşme algılama) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Acil durumda 10 saniyelik ses kaydı (kanıt) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Titreşim + Alarm -->
+    <!-- Titreşim, bildirimler ve zamanlanmış hatırlatmalar -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-
-    <!-- Kilit ekranında bildirim / tam ekran intent -->
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-
-    <!-- Push bildirimleri (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- Uygulama yeniden başlatıldığında FCM -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <!-- Ağ durumu -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
@@ -56,5 +53,10 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
+
+        <service
+            android:name=".GuardianService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
     </application>
 </manifest>
