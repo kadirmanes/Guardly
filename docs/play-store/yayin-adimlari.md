@@ -33,7 +33,7 @@ firebase deploy --only functions,firestore:rules,storage
 
 ## 1. Her sürümde
 
-1. `android/app/build.gradle` içinde `versionCode`'u 1 artır, `versionName`'i güncelle.
+1. `android/app/build.gradle` içinde `versionCode`'u artır (Play Console'daki son sürümden büyük olmalı; 1.1.0 = 12), `versionName`'i güncelle.
 2. Kök klasörde `.env` dosyasında `VITE_API_BASE_URL` Vercel adresini göstermeli.
 3. Derle:
    ```
