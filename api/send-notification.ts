@@ -1,9 +1,20 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import {
+  HttpError,
+  createRateLimiter,
+  firestoreBaseUrl,
+  getAccessToken,
+  getClientIp,
+  handleCors,
+  loadServiceAccount,
+  readBearerToken,
+  readStringArrayField,
+  readStringField,
+  verifyFirebaseIdToken,
+} from './_lib/server.js';
 
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 6;
 const MAX_TOKENS_PER_REQUEST = 20;
-const requestBuckets = new Map<string, number[]>();
+const allowRequest = createRateLimiter(60_000, 6);
 
 type NotificationPayload = {
   tokens: string[];
@@ -13,28 +24,16 @@ type NotificationPayload = {
   data?: Record<string, string>;
 };
 
-class HttpError extends Error {
-  statusCode: number;
-
-  constructor(statusCode: number, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
-
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  if (handleCors(req, res)) return;
+
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Missing bearer token' });
-  }
-
-  const idToken = authHeader.slice('Bearer '.length).trim();
+  const idToken = readBearerToken(req);
   if (!idToken) {
-    return res.status(401).json({ error: 'Invalid bearer token' });
+    return res.status(401).json({ error: 'Missing bearer token' });
   }
 
   const payloadResult = parsePayload(req.body);
@@ -43,26 +42,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
   const { tokens, title, body, data, journeyId } = payloadResult.payload;
 
-  const serviceAccountStr = process.env.FIREBASE_SERVICE_ACCOUNT;
-  const firebaseWebApiKey = process.env.FIREBASE_WEB_API_KEY;
-  if (!serviceAccountStr || !firebaseWebApiKey) {
-    return res.status(500).json({ error: 'Server auth configuration missing' });
+  const config = loadServiceAccount();
+  if ('error' in config) {
+    return res.status(500).json({ error: config.error });
   }
-
-  let serviceAccount: Record<string, string>;
-  try {
-    serviceAccount = JSON.parse(serviceAccountStr) as Record<string, string>;
-  } catch {
-    return res.status(500).json({ error: 'Invalid Firebase service account JSON' });
-  }
+  const { serviceAccount, projectId, webApiKey } = config;
 
   try {
-    const projectId = serviceAccount.project_id;
-    if (!projectId) {
-      return res.status(500).json({ error: 'Service account project_id missing' });
-    }
-
-    const uid = await verifyFirebaseIdToken(idToken, firebaseWebApiKey);
+    const uid = await verifyFirebaseIdToken(idToken, webApiKey);
     if (!uid) {
       return res.status(401).json({ error: 'Unauthorized token' });
     }
@@ -202,45 +189,6 @@ function sanitizeData(data: NotificationPayload['data']): Record<string, string>
   return Object.fromEntries(entries);
 }
 
-function getClientIp(req: VercelRequest): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress ?? 'unknown';
-}
-
-function allowRequest(rateKey: string): boolean {
-  const now = Date.now();
-  const bucket = requestBuckets.get(rateKey) ?? [];
-  const active = bucket.filter((timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS);
-
-  if (active.length >= RATE_LIMIT_MAX_REQUESTS) {
-    requestBuckets.set(rateKey, active);
-    return false;
-  }
-
-  active.push(now);
-  requestBuckets.set(rateKey, active);
-  return true;
-}
-
-async function verifyFirebaseIdToken(idToken: string, apiKey: string): Promise<string | null> {
-  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ idToken }),
-  });
-
-  if (!response.ok) return null;
-
-  const payload = await response.json() as {
-    users?: Array<{ localId?: string }>;
-  };
-  const localId = payload.users?.[0]?.localId;
-  return typeof localId === 'string' && localId.length > 0 ? localId : null;
-}
-
 async function assertJourneyAuthorization(input: {
   accessToken: string;
   journeyId: string;
@@ -275,7 +223,7 @@ async function fetchJourney(
   journeyId: string
 ): Promise<{ userId: string; contactUids: string[] } | null> {
   const response = await fetch(
-    `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/journeys/${journeyId}`,
+    `${firestoreBaseUrl(projectId)}/journeys/${encodeURIComponent(journeyId)}`,
     {
       headers: { Authorization: `Bearer ${accessToken}` },
     }
@@ -310,7 +258,7 @@ async function fetchAllowedWatcherTokens(
 
   for (const chunk of chunks) {
     const response = await fetch(
-      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`,
+      `${firestoreBaseUrl(projectId)}:runQuery`,
       {
         method: 'POST',
         headers: {
@@ -356,70 +304,4 @@ function chunkArray<T>(items: T[], size: number): T[][] {
     chunks.push(items.slice(i, i + size));
   }
   return chunks;
-}
-
-function readStringField(fieldValue: unknown): string | null {
-  if (!fieldValue || typeof fieldValue !== 'object') return null;
-  const maybe = fieldValue as { stringValue?: unknown };
-  return typeof maybe.stringValue === 'string' ? maybe.stringValue : null;
-}
-
-function readStringArrayField(fieldValue: unknown): string[] {
-  if (!fieldValue || typeof fieldValue !== 'object') return [];
-  const maybe = fieldValue as { arrayValue?: { values?: unknown[] } };
-  const values = maybe.arrayValue?.values ?? [];
-  return values
-    .map((value) => readStringField(value))
-    .filter((value): value is string => Boolean(value));
-}
-
-async function getAccessToken(serviceAccount: Record<string, string>): Promise<string> {
-  const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const now = Math.floor(Date.now() / 1000);
-  const payload = toBase64Url(JSON.stringify({
-    iss: serviceAccount.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
-    aud: 'https://oauth2.googleapis.com/token',
-    iat: now,
-    exp: now + 3600,
-  }));
-
-  const { createSign } = await import('crypto');
-  const sign = createSign('RSA-SHA256');
-  sign.update(`${header}.${payload}`);
-  const signature = sign
-    .sign(serviceAccount.private_key, 'base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '');
-
-  const jwt = `${header}.${payload}.${signature}`;
-
-  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion: jwt,
-    }),
-  });
-
-  if (!tokenRes.ok) {
-    throw new HttpError(500, 'Failed to obtain Google access token');
-  }
-
-  const tokenData = await tokenRes.json() as { access_token?: string };
-  if (!tokenData.access_token) {
-    throw new HttpError(500, 'Google access token missing in response');
-  }
-
-  return tokenData.access_token;
-}
-
-function toBase64Url(value: string): string {
-  return Buffer.from(value)
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/g, '');
 }

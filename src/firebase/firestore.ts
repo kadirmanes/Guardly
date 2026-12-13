@@ -1,11 +1,12 @@
 import {
   doc, setDoc, getDoc, updateDoc, addDoc,
   collection, query, where, getDocs, onSnapshot,
-  serverTimestamp,
+  serverTimestamp, writeBatch,
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import type { User } from 'firebase/auth';
-import { db, storage } from './config';
+import { auth, db, storage } from './config';
+import { postApi } from '../lib/api';
 import type { AppUser, Journey, JourneyLocation, WatchRequest, WatchRelationship } from '../types';
 
 // ─── Kullanıcı ───────────────────────────────────────────────────────────────
@@ -16,7 +17,7 @@ export const upsertUser = async (user: User, displayName?: string) => {
   if (!snap.exists()) {
     await setDoc(ref, {
       uid: user.uid,
-      email: user.email,
+      email: user.email?.toLowerCase() ?? null,
       displayName: displayName ?? user.displayName ?? user.email?.split('@')[0],
       fcmToken: null,
       createdAt: serverTimestamp(),
@@ -42,57 +43,27 @@ export const getUserById = async (uid: string): Promise<AppUser | null> => {
   return snap.data() as AppUser;
 };
 
-export const getUserByEmail = async (email: string): Promise<AppUser | null> => {
-  const q = query(collection(db, 'users'), where('email', '==', email.toLowerCase().trim()));
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  return snap.docs[0].data() as AppUser;
-};
+/** Başka kullanıcıların arayabileceği asgari profil (e-posta/telefon/FCM token içermez). */
+export interface UserLookupResult {
+  uid: string;
+  displayName: string;
+}
 
-// Telefon numarasını uluslararası formata normalize et (Türkiye)
-const normalizePhone = (p: string): string => {
-  const d = p.replace(/\D/g, '');
-  if (d.startsWith('90') && d.length === 12) return '+' + d;
-  if (d.startsWith('0') && d.length === 11) return '+90' + d.slice(1);
-  if (d.length === 10) return '+90' + d;
-  return p.startsWith('+') ? p : '+' + d;
-};
-
-export const searchUsers = async (term: string, excludeUid: string): Promise<AppUser[]> => {
-  if (term.length < 2) return [];
-  const termLower = term.toLowerCase().trim();
-  const isPhone = /^[\d\s\+\-\(\)]{7,}$/.test(term.trim());
-
-  // Email ile ara (tam eşleşme)
-  const byEmail = query(collection(db, 'users'), where('email', '==', termLower));
-  // İsim ile ara (prefix)
-  const byName = query(
-    collection(db, 'users'),
-    where('displayName', '>=', term),
-    where('displayName', '<=', term + '\uf8ff')
+/**
+ * E-posta ile tam eşleşen kullanıcıyı sunucu üzerinden bulur. Firestore kuralları
+ * başka kullanıcıların profillerini listelemeye izin vermediği için arama
+ * /api/lookup-user uç noktasıyla yapılır.
+ */
+export const lookupUserByEmail = async (email: string): Promise<UserLookupResult | null> => {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return null;
+  const idToken = await currentUser.getIdToken();
+  const { user } = await postApi<{ user: UserLookupResult | null }>(
+    '/api/lookup-user',
+    idToken,
+    { email: email.toLowerCase().trim() }
   );
-
-  const queries: Promise<any>[] = [getDocs(byEmail), getDocs(byName)];
-
-  // Telefon numarasıyla da ara
-  if (isPhone) {
-    const normalized = normalizePhone(term.trim());
-    queries.push(getDocs(query(collection(db, 'users'), where('phoneNumber', '==', normalized))));
-  }
-
-  const snaps = await Promise.all(queries);
-  const seen = new Set<string>();
-  const results: AppUser[] = [];
-
-  snaps.flatMap(s => s.docs).forEach((d: any) => {
-    const user = d.data() as AppUser;
-    if (!seen.has(user.uid) && user.uid !== excludeUid) {
-      seen.add(user.uid);
-      results.push(user);
-    }
-  });
-
-  return results.slice(0, 5);
+  return user;
 };
 
 // ─── Journey ─────────────────────────────────────────────────────────────────
@@ -195,11 +166,9 @@ export const sendWatchRequest = async (
   fromUserId: string,
   fromEmail: string,
   fromDisplayName: string,
+  toUser: UserLookupResult,
   toEmail: string
-): Promise<'sent' | 'not_found' | 'already_exists'> => {
-  const toUser = await getUserByEmail(toEmail);
-  if (!toUser) return 'not_found';
-
+): Promise<'sent' | 'already_exists'> => {
   // Zaten var mı?
   const existing = query(
     collection(db, 'watchRequests'),
@@ -212,15 +181,19 @@ export const sendWatchRequest = async (
 
   await addDoc(collection(db, 'watchRequests'), {
     fromUserId,
-    fromEmail,
+    fromEmail: fromEmail.toLowerCase(),
     fromDisplayName,
     toUserId: toUser.uid,
-    toEmail: toUser.email,
+    toEmail: toEmail.toLowerCase().trim(),
     status: 'pending',
     createdAt: serverTimestamp(),
   });
   return 'sent';
 };
+
+/** İlişki belgelerinin deterministik kimliği; Firestore kuralları bu biçime dayanır. */
+export const watchRelationshipId = (protectedUserId: string, watcherUserId: string) =>
+  `${protectedUserId}_${watcherUserId}`;
 
 export const respondToWatchRequest = async (
   requestId: string,
@@ -228,24 +201,35 @@ export const respondToWatchRequest = async (
   fromUserId: string,
   toUserId: string
 ) => {
-  await updateDoc(doc(db, 'watchRequests', requestId), {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'watchRequests', requestId), {
     status: accept ? 'accepted' : 'rejected',
+    respondedAt: serverTimestamp(),
   });
+
   if (accept) {
-    // Çift yönlü: ikisi de birbirini izleyebilir
-    await Promise.all([
-      addDoc(collection(db, 'watchRelationships'), {
-        protectedUserId: fromUserId,
-        watcherUserId: toUserId,
+    // Çift yönlü: ikisi de birbirini izleyebilir. Kurallar, ilişkinin ancak bu
+    // istek aynı yazma işleminde kabul edildiğinde kurulmasına izin verir.
+    const pairs: Array<[string, string]> = [
+      [fromUserId, toUserId],
+      [toUserId, fromUserId],
+    ];
+    const refs = pairs.map(([protectedUserId, watcherUserId]) =>
+      doc(db, 'watchRelationships', watchRelationshipId(protectedUserId, watcherUserId))
+    );
+    const existing = await Promise.all(refs.map(ref => getDoc(ref)));
+    pairs.forEach(([protectedUserId, watcherUserId], i) => {
+      if (existing[i].exists()) return; // ilişki zaten varsa tekrar yazma
+      batch.set(refs[i], {
+        protectedUserId,
+        watcherUserId,
+        requestId,
         createdAt: serverTimestamp(),
-      }),
-      addDoc(collection(db, 'watchRelationships'), {
-        protectedUserId: toUserId,
-        watcherUserId: fromUserId,
-        createdAt: serverTimestamp(),
-      }),
-    ]);
+      });
+    });
   }
+
+  await batch.commit();
 };
 
 /** Benim gönderdiğim bekleyen istekler */
@@ -287,19 +271,19 @@ export const getMyWatchers = async (protectedUserId: string): Promise<string[]> 
   return snap.docs.map(d => d.data().watcherUserId as string);
 };
 
-/** Birden fazla kullanıcının profilini UID listesiyle çeker */
+/**
+ * Birden fazla kullanıcının profilini UID listesiyle çeker. Kurallar yalnızca
+ * tek belge okumaya (ilişkili kullanıcılar için) izin verdiğinden sorgu yerine
+ * belge belge okunur; okunamayan profiller atlanır.
+ */
 export const getUsersByIds = async (uids: string[]): Promise<AppUser[]> => {
-  if (uids.length === 0) return [];
-  // Firestore 'in' sorgusu maks 30 eleman destekler
-  const chunks: string[][] = [];
-  for (let i = 0; i < uids.length; i += 30) chunks.push(uids.slice(i, i + 30));
-  const results: AppUser[] = [];
-  for (const chunk of chunks) {
-    const q = query(collection(db, 'users'), where('uid', 'in', chunk));
-    const snap = await getDocs(q);
-    snap.docs.forEach(d => results.push(d.data() as AppUser));
-  }
-  return results;
+  const unique = Array.from(new Set(uids));
+  const snaps = await Promise.all(
+    unique.map(uid => getDoc(doc(db, 'users', uid)).catch(() => null))
+  );
+  return snaps
+    .filter((snap): snap is NonNullable<typeof snap> => Boolean(snap?.exists()))
+    .map(snap => snap.data() as AppUser);
 };
 
 export const subscribeToWatchRelationships = (

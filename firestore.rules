@@ -17,11 +17,25 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid in resource.data.contactUids;
     }
 
+    // İki kullanıcı arasında (herhangi bir yönde) kabul edilmiş izleme ilişkisi var mı?
+    // İlişki belgeleri deterministik kimlik kullanır: {protectedUserId}_{watcherUserId}
+    function isRelatedTo(uid) {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/watchRelationships/$(uid + '_' + request.auth.uid))
+        || exists(/databases/$(database)/documents/watchRelationships/$(request.auth.uid + '_' + uid))
+      );
+    }
+
     match /users/{uid} {
-      allow read: if isSignedIn();
+      // Profil (e-posta, telefon, FCM token) yalnızca sahibine ve onunla karşılıklı
+      // onaylı ilişkisi olanlara açık. Kullanıcı listeleme/arama kapalı; e-posta ile
+      // arama sunucu tarafında /api/lookup-user üzerinden yapılır.
+      allow get: if isSelf(uid) || isRelatedTo(uid);
+      allow list: if false;
       allow create: if isSelf(uid)
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email is string
+        && request.resource.data.email == request.auth.token.email.lower()
         && request.resource.data.displayName is string;
       allow update: if isSelf(uid)
         && request.resource.data.uid == resource.data.uid
@@ -47,24 +61,48 @@ service cloud.firestore {
         && (resource.data.fromUserId == request.auth.uid || resource.data.toUserId == request.auth.uid);
       allow create: if isSignedIn()
         && request.resource.data.fromUserId == request.auth.uid
+        && request.resource.data.toUserId is string
+        && request.resource.data.toUserId != request.auth.uid
+        && request.resource.data.fromEmail == request.auth.token.email.lower()
         && request.resource.data.status == 'pending';
+      // Yalnızca isteğin alıcısı, bekleyen isteği kabul/ret edebilir ve yalnızca durumu değiştirebilir.
       allow update: if isSignedIn()
         && resource.data.toUserId == request.auth.uid
         && resource.data.status == 'pending'
         && request.resource.data.status in ['accepted', 'rejected']
-        && request.resource.data.fromUserId == resource.data.fromUserId
-        && request.resource.data.toUserId == resource.data.toUserId;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt']);
       allow delete: if false;
     }
 
+    // requestId ile belirtilen istek (bu yazma işleminden sonraki haliyle) a ile b
+    // arasında kabul edilmiş bir istek mi?
+    function acceptedRequestBetween(requestId, a, b) {
+      let req = getAfter(/databases/$(database)/documents/watchRequests/$(requestId)).data;
+      return req.status == 'accepted'
+        && ((req.fromUserId == a && req.toUserId == b) || (req.fromUserId == b && req.toUserId == a));
+    }
+
     match /watchRelationships/{relationshipId} {
-      allow read: if isSignedIn()
+      // get: deterministik kimlik taraflardan birinin uid'sini içeriyorsa (belge yoksa da) okunabilir.
+      allow get: if isSignedIn()
+        && (request.auth.uid in relationshipId.split('_')
+          || resource.data.protectedUserId == request.auth.uid
+          || resource.data.watcherUserId == request.auth.uid);
+      allow list: if isSignedIn()
         && (resource.data.protectedUserId == request.auth.uid || resource.data.watcherUserId == request.auth.uid);
+      // İlişki ancak iki taraf arasında kabul edilmiş bir izleme isteği varsa kurulabilir.
       allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['protectedUserId', 'watcherUserId', 'requestId', 'createdAt'])
         && request.resource.data.protectedUserId is string
         && request.resource.data.watcherUserId is string
+        && request.resource.data.requestId is string
+        && relationshipId == request.resource.data.protectedUserId + '_' + request.resource.data.watcherUserId
         && (request.resource.data.protectedUserId == request.auth.uid
-          || request.resource.data.watcherUserId == request.auth.uid);
+          || request.resource.data.watcherUserId == request.auth.uid)
+        && acceptedRequestBetween(
+          request.resource.data.requestId,
+          request.resource.data.protectedUserId,
+          request.resource.data.watcherUserId);
       allow update: if false;
       allow delete: if false;
     }
