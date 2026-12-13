@@ -149,7 +149,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 }
 
-function parsePayload(body: unknown): { ok: true; payload: NotificationPayload } | { ok: false; error: string } {
+export function parsePayload(body: unknown): { ok: true; payload: NotificationPayload } | { ok: false; error: string } {
   if (!body || typeof body !== 'object') {
     return { ok: false, error: 'Invalid request body' };
   }

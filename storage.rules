@@ -19,7 +19,12 @@ service firebase.storage {
 
     match /emergencies/{journeyId}/{fileName} {
       allow read: if isJourneyOwner(journeyId) || isJourneyWatcher(journeyId);
-      allow write: if isJourneyOwner(journeyId);
+      // Yalnızca yolculuk sahibi, 5 MB'tan küçük ses dosyası yükleyebilir; silme kapalı
+      // (hesap silme sunucuda yönetici yetkisiyle yapılır).
+      allow create, update: if isJourneyOwner(journeyId)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+      allow delete: if false;
     }
   }
 }
