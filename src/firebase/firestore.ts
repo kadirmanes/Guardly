@@ -1,12 +1,13 @@
 import {
   doc, setDoc, getDoc, updateDoc, addDoc,
   collection, query, where, getDocs, onSnapshot,
-  serverTimestamp, writeBatch,
+  serverTimestamp, writeBatch, Timestamp,
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import type { User } from 'firebase/auth';
 import { auth, db, storage } from './config';
 import { postApi } from '../lib/api';
+import { commitUpdate, shouldUseNativeWrites } from './rest';
 import type { AppUser, Journey, JourneyLocation, WatchRequest, WatchRelationship } from '../types';
 
 // ─── Kullanıcı ───────────────────────────────────────────────────────────────
@@ -73,7 +74,8 @@ export const createJourney = async (
   displayName: string,
   durationMinutes: number,
   vehicleInfo: string,
-  contactUids: string[] = []
+  contactUids: string[] = [],
+  expiresAt: Date | null = null
 ): Promise<string> => {
   // Önceki aktif/tetiklenmiş yolculukları temizle
   const oldQ = query(
@@ -99,13 +101,26 @@ export const createJourney = async (
     triggerReason: null,
     location: null,
     contactUids,
+    // Sunucudaki nöbetçi (functions/src/sentinel.ts) bu zamandan sonra hâlâ yanıt yoksa
+    // izleyicilere haber verir.
+    expiresAt: expiresAt ? Timestamp.fromDate(expiresAt) : null,
   });
   return ref.id;
 };
 
 export const updateJourneyLocation = async (journeyId: string, loc: JourneyLocation) => {
+  const { updatedAt: _ignored, ...location } = loc;
+  if (shouldUseNativeWrites()) {
+    await commitUpdate({
+      collection: 'journeys',
+      docId: journeyId,
+      data: { location },
+      serverTimestampPaths: ['location.updatedAt'],
+    });
+    return;
+  }
   await updateDoc(doc(db, 'journeys', journeyId), {
-    location: { ...loc, updatedAt: serverTimestamp() },
+    location: { ...location, updatedAt: serverTimestamp() },
   });
 };
 
@@ -116,8 +131,26 @@ export const updateJourneyStatus = async (
 ) => {
   const data: Record<string, unknown> = { status };
   if (triggerReason) data.triggerReason = triggerReason;
+  if (shouldUseNativeWrites()) {
+    await commitUpdate({
+      collection: 'journeys',
+      docId: journeyId,
+      data,
+      serverTimestampPaths: status === 'ended' ? ['endedAt'] : [],
+    });
+    return;
+  }
   if (status === 'ended') data.endedAt = serverTimestamp();
   await updateDoc(doc(db, 'journeys', journeyId), data);
+};
+
+/** Yolculuğun bitiş zamanını günceller (süre uzatıldığında). Sunucudaki nöbetçi bunu izler. */
+export const updateJourneyExpiry = async (journeyId: string, expiresAt: Date) => {
+  if (shouldUseNativeWrites()) {
+    await commitUpdate({ collection: 'journeys', docId: journeyId, data: { expiresAt } });
+    return;
+  }
+  await updateDoc(doc(db, 'journeys', journeyId), { expiresAt: Timestamp.fromDate(expiresAt) });
 };
 
 export const uploadEmergencyAudio = async (journeyId: string, audioBlob: Blob) => {

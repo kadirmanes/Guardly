@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 // Mobil uygulamada (Capacitor) sayfa https://localhost'tan sunulur; göreli
 // '/api/...' istekleri telefondaki yerel sunucuya gider ve Vercel'e hiç ulaşmaz.
@@ -19,12 +19,24 @@ export const apiUrl = (path: string): string => {
 };
 
 export const postApi = async <T = unknown>(path: string, idToken: string, body: unknown): Promise<T> => {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${idToken}`,
+  };
+
+  // Mobilde yerel HTTP kullan: uygulama arka plandayken de (ekran kapalı) acil bildirim
+  // isteği kısıtlanmadan gider.
+  if (Capacitor.isNativePlatform()) {
+    const response = await CapacitorHttp.post({ url: apiUrl(path), headers, data: body });
+    if (response.status < 200 || response.status >= 300) {
+      throw new Error(`[api] ${path} failed with status ${response.status}`);
+    }
+    return (typeof response.data === 'string' ? JSON.parse(response.data || 'null') : response.data) as T;
+  }
+
   const response = await fetch(apiUrl(path), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers,
     body: JSON.stringify(body),
   });
   if (!response.ok) {

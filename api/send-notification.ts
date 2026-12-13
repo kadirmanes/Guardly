@@ -17,7 +17,8 @@ const MAX_TOKENS_PER_REQUEST = 20;
 const allowRequest = createRateLimiter(60_000, 6);
 
 type NotificationPayload = {
-  tokens: string[];
+  /** Eski istemciler için; verilirse yalnızca bu jetonlara (izinliyse) gönderilir. */
+  tokens?: string[];
   title: string;
   body: string;
   journeyId: string;
@@ -40,7 +41,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if ('error' in payloadResult) {
     return res.status(400).json({ error: payloadResult.error });
   }
-  const { tokens, title, body, data, journeyId } = payloadResult.payload;
+  const { tokens: requestedTokens, title, body, data, journeyId } = payloadResult.payload;
 
   const config = loadServiceAccount();
   if ('error' in config) {
@@ -60,13 +61,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     const accessToken = await getAccessToken(serviceAccount);
-    await assertJourneyAuthorization({
+    const allowedTokens = await resolveRecipientTokens({
       accessToken,
       journeyId,
       projectId,
       requesterUid: uid,
-      tokens,
     });
+
+    let tokens: string[];
+    if (requestedTokens && requestedTokens.length > 0) {
+      const unauthorizedToken = requestedTokens.find((token) => !allowedTokens.has(token));
+      if (unauthorizedToken) {
+        throw new HttpError(403, 'One or more notification targets are unauthorized');
+      }
+      tokens = requestedTokens;
+    } else {
+      tokens = [...allowedTokens];
+    }
+
+    if (tokens.length === 0) {
+      return res.status(200).json({ sent: 0, failed: 0, recipients: 0 });
+    }
 
     let sent = 0;
     let failed = 0;
@@ -90,7 +105,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                   android: {
                     priority: 'HIGH',
                     notification: {
-                      channelId: 'emergency',
+                      channelId: 'emergency-alarm',
                       notificationPriority: 'PRIORITY_MAX',
                       defaultSound: true,
                       defaultVibrateTimings: false,
@@ -123,7 +138,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       })
     );
 
-    return res.status(200).json({ sent, failed });
+    return res.status(200).json({ sent, failed, recipients: tokens.length });
   } catch (error) {
     if (error instanceof HttpError) {
       return res.status(error.statusCode).json({ error: error.message });
@@ -134,17 +149,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 }
 
-function parsePayload(body: unknown): { ok: true; payload: NotificationPayload } | { ok: false; error: string } {
+export function parsePayload(body: unknown): { ok: true; payload: NotificationPayload } | { ok: false; error: string } {
   if (!body || typeof body !== 'object') {
     return { ok: false, error: 'Invalid request body' };
   }
 
   const candidate = body as Partial<NotificationPayload>;
   const tokens = Array.isArray(candidate.tokens) ? candidate.tokens.filter((token): token is string => typeof token === 'string') : [];
-
-  if (tokens.length === 0) {
-    return { ok: false, error: 'No tokens provided' };
-  }
 
   if (tokens.length > MAX_TOKENS_PER_REQUEST) {
     return { ok: false, error: `Token limit exceeded (${MAX_TOKENS_PER_REQUEST})` };
@@ -189,13 +200,17 @@ function sanitizeData(data: NotificationPayload['data']): Record<string, string>
   return Object.fromEntries(entries);
 }
 
-async function assertJourneyAuthorization(input: {
+/**
+ * Yolculuğun sahibi isteği yapan kişi mi diye bakar ve bildirim gönderilebilecek jetonları
+ * döndürür: yolculuğa eklenmiş kişilerden yalnızca gerçekten onaylı izleyici olanların
+ * (watchRelationships/{sahip}_{izleyici} belgesi olanların) güncel FCM jetonları.
+ */
+async function resolveRecipientTokens(input: {
   accessToken: string;
   journeyId: string;
   projectId: string;
   requesterUid: string;
-  tokens: string[];
-}): Promise<void> {
+}): Promise<Set<string>> {
   const journey = await fetchJourney(input.projectId, input.accessToken, input.journeyId);
   if (!journey) {
     throw new HttpError(404, 'Journey not found');
@@ -205,16 +220,34 @@ async function assertJourneyAuthorization(input: {
     throw new HttpError(403, 'Journey does not belong to requester');
   }
 
-  const allowedTokens = await fetchAllowedWatcherTokens(
+  const watcherUids = await filterConfirmedWatchers(
     input.projectId,
     input.accessToken,
-    journey.contactUids
+    journey.userId,
+    journey.contactUids.slice(0, MAX_TOKENS_PER_REQUEST)
   );
 
-  const unauthorizedToken = input.tokens.find((token) => !allowedTokens.has(token));
-  if (unauthorizedToken) {
-    throw new HttpError(403, 'One or more notification targets are unauthorized');
-  }
+  return fetchAllowedWatcherTokens(input.projectId, input.accessToken, watcherUids);
+}
+
+async function filterConfirmedWatchers(
+  projectId: string,
+  accessToken: string,
+  ownerUid: string,
+  contactUids: string[]
+): Promise<string[]> {
+  const checks = await Promise.all(
+    contactUids.map(async (watcherUid) => {
+      const response = await fetch(
+        `${firestoreBaseUrl(projectId)}/watchRelationships/${encodeURIComponent(`${ownerUid}_${watcherUid}`)}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (response.status === 404) return null;
+      if (!response.ok) throw new HttpError(500, 'Failed to read watcher relationships');
+      return watcherUid;
+    })
+  );
+  return checks.filter((uid): uid is string => uid !== null);
 }
 
 async function fetchJourney(

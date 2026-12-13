@@ -13,6 +13,7 @@ import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { auth, googleProvider } from './config';
 import { upsertUser } from './firestore';
+import { postApi } from '../lib/api';
 
 export const signInWithEmail = async (email: string, password: string) => {
   const result = await signInWithEmailAndPassword(auth, email, password);
@@ -81,4 +82,21 @@ export const getAuthErrorMessage = (code: string): string => {
     'auth/network-request-failed': 'İnternet bağlantısı hatası.',
   };
   return messages[code] ?? 'Bir hata oluştu. Lütfen tekrar deneyin.';
+};
+
+/**
+ * Hesabı ve tüm verileri kalıcı olarak siler (sunucuda, /api/delete-account).
+ * Başarılı olursa oturum kapatılır.
+ */
+export const deleteMyAccount = async () => {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Oturum açık değil');
+  const idToken = await user.getIdToken(true);
+  await postApi('/api/delete-account', idToken, { confirm: 'SIL' });
+  try {
+    await signOut();
+  } catch {
+    // Hesap zaten silindi; yerel oturumu temizlemek yeterli.
+    await firebaseSignOut(auth).catch(() => {});
+  }
 };

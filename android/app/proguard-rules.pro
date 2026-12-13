@@ -24,7 +24,7 @@
 -keepclassmembernames class kotlinx.** { volatile <fields>; }
 
 # ── Uygulama veri modelleri (JSON serileştirme) ───────────────────────────────
--keep class com.golgearkadas.** { *; }
+-keep class com.manestudio.guardly.** { *; }
 
 # ── Stack trace okunabilirliği ────────────────────────────────────────────────
 -keepattributes SourceFile, LineNumberTable

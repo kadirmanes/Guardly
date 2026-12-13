@@ -131,12 +131,18 @@ export function readStringArrayField(fieldValue: unknown): string[] {
     .filter((value): value is string => Boolean(value));
 }
 
-export async function getAccessToken(serviceAccount: Record<string, string>): Promise<string> {
+const DEFAULT_SCOPES =
+  'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore';
+
+export async function getAccessToken(
+  serviceAccount: Record<string, string>,
+  scope: string = DEFAULT_SCOPES
+): Promise<string> {
   const header = toBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const now = Math.floor(Date.now() / 1000);
   const payload = toBase64Url(JSON.stringify({
     iss: serviceAccount.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
+    scope,
     aud: 'https://oauth2.googleapis.com/token',
     iat: now,
     exp: now + 3600,

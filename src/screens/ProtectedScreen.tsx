@@ -53,23 +53,23 @@ export default function ProtectedScreen({ onNavigate }: Props) {
   const {
     appState,
     journeyId,
+    trackingJourneyId,
     durationMinutes,
     setDurationMinutes,
     timeLeft,
-    setTimeLeft,
     alertCountdown,
     triggerReason,
     checkInActive,
-    setCheckInActive,
     checkInCountdown,
-    setCheckInCountdown,
+    promptCheckIn,
+    confirmCheckIn,
     startJourney: startJourneyLifecycle,
     cancelJourney: cancelJourneyLifecycle,
     activateAlert,
     markTriggered,
     markActive,
-    setSetupState,
-    setActiveState,
+    resumeJourney,
+    enterDuressMode,
   } = useJourneyLifecycle({
     currentUser,
     contacts,
@@ -95,8 +95,9 @@ export default function ProtectedScreen({ onNavigate }: Props) {
     resetPinAttempts,
   } = usePinSecurity({
     onDuressPin: () => {
-      setSetupState();
-      triggerEmergency('Kullanici tehdit altinda sahte PIN girdi! Kurtarma alarmi!');
+      const reason = 'Kullanıcı tehdit altında sahte PIN girdi! Kurtarma alarmı!';
+      triggerEmergency(reason);
+      enterDuressMode(reason);
     },
     onMaxAttempts: (reason) => {
       markTriggered(reason);
@@ -118,7 +119,7 @@ export default function ProtectedScreen({ onNavigate }: Props) {
   const emergencySessionActiveRef = useRef(false);
 
   // Firestore konum senkronizasyonu
-  useFirestoreJourney(journeyId, location ? { latitude: location.latitude, longitude: location.longitude, accuracy: location.accuracy } : null);
+  useFirestoreJourney(trackingJourneyId, location ? { latitude: location.latitude, longitude: location.longitude, accuracy: location.accuracy } : null);
   // Acil durum → ekranı uyanık tut + geri tuşunu engelle
   useEffect(() => {
     if (appState !== 'triggered') return;
@@ -153,23 +154,31 @@ export default function ProtectedScreen({ onNavigate }: Props) {
     }
   }, [appState]);
 
-  // FCM bildirimi gonder
+  // Acil durum bildirimi: alıcılar sunucuda, yolculuğun kayıtlı izleyicilerinden ve onların
+  // güncel bildirim jetonlarından belirlenir (eski/yenilenmiş jeton sorunu olmaz).
   const sendFcmNotifications = async (reason: string) => {
-    const appContacts = contacts.filter(c => c.type === 'app' && c.fcmToken);
-    if (appContacts.length === 0 || !currentUser || !journeyId) return;
+    const hasAppContacts = contacts.some(c => c.type === 'app' && c.userId);
+    if (!hasAppContacts || !currentUser || !journeyId) return;
 
     const locStr = location ? `https://maps.google.com/?q=${location.latitude},${location.longitude}` : '';
-    try {
+    const send = async () => {
       const idToken = await currentUser.getIdToken();
       await postApi('/api/send-notification', idToken, {
-        tokens: appContacts.map(c => c.fcmToken as string),
-        title: `ACIL: ${currentUser?.displayName ?? 'Bir kisi'} yardim istiyor!`,
+        title: `ACİL: ${currentUser?.displayName ?? 'Bir kişi'} yardım istiyor!`,
         body: `${reason}${locStr ? ` Konum: ${locStr}` : ''}`,
         journeyId,
-        data: { reason, location: locStr },
+        data: { reason, location: locStr, journeyId },
       });
-    } catch (error) {
-      console.error('[ProtectedScreen] Notification send failed', error);
+    };
+    // Ağ anlık koparsa birkaç kez yeniden dene.
+    for (const delayMs of [0, 3000, 10000, 30000]) {
+      if (delayMs) await new Promise(r => setTimeout(r, delayMs));
+      try {
+        await send();
+        return;
+      } catch (error) {
+        console.error('[ProtectedScreen] Notification send failed', error);
+      }
     }
   };
 
@@ -245,9 +254,7 @@ export default function ProtectedScreen({ onNavigate }: Props) {
     if (appState === 'active') {
       const handleDeviceChange = async () => {
         try {
-           setCheckInActive(true);
-           setCheckInCountdown(30); // Cihaz koptuğunda daha hızlı yanıt bekler
-           if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([500,200,500]);
+           promptCheckIn(30); // Cihaz koptuğunda daha hızlı yanıt bekler
         } catch(e){}
       };
       if (navigator.mediaDevices) {
@@ -285,9 +292,7 @@ export default function ProtectedScreen({ onNavigate }: Props) {
         } else {
            // 5 dakika (300.000 ms) boyunca 20 metreden az hareket
            if (Date.now() - lastMovementTimeRef.current > 5 * 60 * 1000) {
-              setCheckInActive(true);
-              setCheckInCountdown(60);
-              if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([500,200,500]);
+              promptCheckIn(60);
               lastMovementTimeRef.current = Date.now(); // Tekrarını önlemek için sıfırla
            }
         }
@@ -320,6 +325,9 @@ export default function ProtectedScreen({ onNavigate }: Props) {
   };
 
   const requireJourneyCancel = () => requirePin(cancelJourney);
+
+  const voiceTriggerSupported = typeof window !== 'undefined'
+    && Boolean((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -501,9 +509,15 @@ export default function ProtectedScreen({ onNavigate }: Props) {
                   <div className="flex items-center gap-2 text-xs text-zinc-400 bg-zinc-900 px-4 py-2 rounded-full border border-zinc-800">
                     <Activity className="w-3 h-3 text-emerald-500" /> Düşme sensörü aktif
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-zinc-400 bg-zinc-900 px-4 py-2 rounded-full border border-zinc-800">
-                    <Mic className="w-3 h-3 text-emerald-500" /> "İmdat" sesli alarm aktif
-                  </div>
+                  {voiceTriggerSupported ? (
+                    <div className="flex items-center gap-2 text-xs text-zinc-400 bg-zinc-900 px-4 py-2 rounded-full border border-zinc-800">
+                      <Mic className="w-3 h-3 text-emerald-500" /> "İmdat" sesli alarm aktif (ekran açıkken)
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-xs text-zinc-500 bg-zinc-900 px-4 py-2 rounded-full border border-zinc-800">
+                      <Mic className="w-3 h-3 text-zinc-600" /> Sesli alarm bu cihazda desteklenmiyor
+                    </div>
+                  )}
                   <div className="w-full bg-zinc-900 border border-zinc-800 rounded-2xl p-4 flex flex-col gap-2">
                     <label className="text-xs text-zinc-400 font-medium">Taksi / Araç Plakası</label>
                     <input type="text" value={vehicleInfo} onChange={e => setVehicleInfo(e.target.value.toUpperCase())} placeholder="Örn: 34 ABC 123"
@@ -546,7 +560,7 @@ export default function ProtectedScreen({ onNavigate }: Props) {
                   <div className="text-8xl font-mono font-bold text-white">{alertCountdown}</div>
                   <div className="flex flex-col gap-3 w-full max-w-xs mt-4">
                     <button onClick={() => requirePin(
-                      () => { setActiveState(10); },
+                      () => { resumeJourney(); },
                       () => { setShowFakeScreen(true); }
                     )} className="w-full bg-zinc-800 hover:bg-zinc-700 text-white font-bold py-4 rounded-2xl transition-colors">
                       Yanlışlıkla Bastım
@@ -576,7 +590,6 @@ export default function ProtectedScreen({ onNavigate }: Props) {
                   {/* Güvendeyim — Alarmı geri al */}
                   <button onClick={() => requirePin(() => {
                     markActive();
-                    setTimeLeft(t => t > 0 ? t : 5 * 60);
                   })}
                     className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-4 rounded-2xl transition-colors flex items-center justify-center gap-2">
                     <CheckCircle className="w-5 h-5" /> Güvendeyim — Alarmı İptal Et
@@ -618,7 +631,7 @@ export default function ProtectedScreen({ onNavigate }: Props) {
                 <div className="text-4xl font-mono font-bold text-zinc-950">
                   {checkInCountdown}
                 </div>
-                <button onClick={() => setCheckInActive(false)} className="w-full bg-zinc-950 text-white font-bold py-4 rounded-2xl">
+                <button onClick={confirmCheckIn} className="w-full bg-zinc-950 text-white font-bold py-4 rounded-2xl">
                   Evet, İyiyim
                 </button>
               </motion.div>
