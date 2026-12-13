@@ -7,55 +7,18 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:13928769495:android:68915c911bd85becd0cd92",
+        "mobilesdk_app_id": "1:13928769495:android:be9e9fdae5e240ced0cd92",
         "android_client_info": {
-          "package_name": "com.golgearkadas.app"
+          "package_name": "com.manestudio.guardly"
         }
       },
       "oauth_client": [
         {
-          "client_id": "13928769495-2bkhetq845n7oksjcmul0cf6bh0k1ut1.apps.googleusercontent.com",
+          "client_id": "13928769495-vvef0nuqugkd09h6q09ilcig4cg6l6jj.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.golgearkadas.app",
-            "certificate_hash": "e8d35ffdc8b43237c281fd2e79b6b3f466ba0671"
-          }
-        },
-        {
-          "client_id": "13928769495-jrv0p05ihkggsqi8vodva99ttv1aikpo.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyBO9qP-0W1pMjXk6MClBYE9YGFg_o8q7ec"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "13928769495-jrv0p05ihkggsqi8vodva99ttv1aikpo.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:13928769495:android:5a46e9bbe39df953d0cd92",
-        "android_client_info": {
-          "package_name": "com.guardly.app"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "13928769495-5uda48ec05n2nofnrltcilqf5n0m9b6e.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.guardly.app",
-            "certificate_hash": "3f0ff41c50838480590845ecfd475fb7f2f8de77"
+            "package_name": "com.manestudio.guardly",
+            "certificate_hash": "d6660aaf9f72c8cb8fd9760d7a57c83be86fa0a4"
           }
         },
         {
