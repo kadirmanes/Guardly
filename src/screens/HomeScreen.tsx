@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Shield, Eye, LogOut, User, X, Pencil, Check, Users } from 'lucide-react';
-import { signOut } from '../firebase/auth';
+import { Shield, Eye, LogOut, User, X, Pencil, Check, Users, Trash2 } from 'lucide-react';
+import { signOut, deleteMyAccount } from '../firebase/auth';
 import { updateProfile } from 'firebase/auth';
 import { useAuth } from '../contexts/AuthContext';
 import { getUserById, saveDisplayName } from '../firebase/firestore';
@@ -20,6 +20,22 @@ export default function HomeScreen({ onNavigate, friendRequestCount }: Props) {
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
   const [nameSaving, setNameSaving] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
+  const [deleteInput, setDeleteInput] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  const handleDeleteAccount = async () => {
+    if (deleteInput.trim().toLocaleUpperCase('tr-TR') !== 'SİL') return;
+    setDeleting(true);
+    setDeleteError('');
+    try {
+      await deleteMyAccount();
+    } catch {
+      setDeleteError('Hesap silinemedi. İnternet bağlantını kontrol edip tekrar dene.');
+      setDeleting(false);
+    }
+  };
 
   useEffect(() => {
     if (!currentUser) return;
@@ -211,6 +227,47 @@ export default function HomeScreen({ onNavigate, friendRequestCount }: Props) {
                 <LogOut className="w-4 h-4" />
                 Çıkış Yap
               </button>
+
+              {/* Hesabı sil (Google Play şartı) */}
+              {!showDelete ? (
+                <button
+                  onClick={() => { setShowDelete(true); setDeleteInput(''); setDeleteError(''); }}
+                  className="w-full flex items-center justify-center gap-2 text-zinc-500 hover:text-red-400 text-xs py-1 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Hesabımı ve verilerimi sil
+                </button>
+              ) : (
+                <div className="border border-red-500/30 bg-red-950/20 rounded-2xl p-4 flex flex-col gap-3">
+                  <p className="text-sm text-zinc-300">
+                    Hesabın, yolculuk geçmişin, ses kayıtların ve arkadaş bağlantıların <strong className="text-red-400">kalıcı olarak</strong> silinecek. Bu işlem geri alınamaz.
+                  </p>
+                  <p className="text-xs text-zinc-500">Onaylamak için aşağıya <strong>SİL</strong> yaz.</p>
+                  <input
+                    value={deleteInput}
+                    onChange={e => setDeleteInput(e.target.value)}
+                    className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-red-500"
+                    placeholder="SİL"
+                  />
+                  {deleteError && <p className="text-xs text-red-400">{deleteError}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setShowDelete(false)}
+                      disabled={deleting}
+                      className="flex-1 py-2.5 rounded-xl border border-zinc-700 text-zinc-300 text-sm"
+                    >
+                      Vazgeç
+                    </button>
+                    <button
+                      onClick={handleDeleteAccount}
+                      disabled={deleting || deleteInput.trim().toLocaleUpperCase('tr-TR') !== 'SİL'}
+                      className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-sm font-semibold disabled:opacity-40"
+                    >
+                      {deleting ? 'Siliniyor…' : 'Kalıcı olarak sil'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </motion.div>
           </>
         )}

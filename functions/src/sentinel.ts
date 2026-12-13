@@ -140,3 +140,41 @@ export const journeySentinel = onSchedule(
     }
   }
 );
+
+/** Gizlilik politikasında belirtilen saklama süresi. */
+export const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** Bitiş zamanı olmayan (eski sürüm) yolculuklar bu süreden sonra kapatılır. */
+export const ABANDONED_JOURNEY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Günlük veri temizliği:
+ *  - 30 günden eski yolculukları ve ses kayıtlarını siler,
+ *  - 24 saattir açık kalmış, bitiş zamanı olmayan yolculukları kapatır.
+ */
+export const journeyRetention = onSchedule({ schedule: 'every day 03:30', timeZone: 'Europe/Istanbul', retryCount: 1 }, async () => {
+  const now = Date.now();
+  const cutoff = admin.firestore.Timestamp.fromMillis(now - RETENTION_MS);
+  const bucket = admin.storage().bucket();
+
+  const old = await db().collection('journeys').where('startedAt', '<', cutoff).limit(500).get();
+  for (const docSnap of old.docs) {
+    try {
+      await bucket.deleteFiles({ prefix: `emergencies/${docSnap.id}/` });
+      await docSnap.ref.delete();
+    } catch (error) {
+      logger.error('retention delete failed', { journeyId: docSnap.id, error: String(error) });
+    }
+  }
+
+  const open = await db().collection('journeys').where('status', 'in', ['active', 'alert']).get();
+  let closed = 0;
+  for (const docSnap of open.docs) {
+    const data = docSnap.data();
+    const startedAt = (data.startedAt as admin.firestore.Timestamp | undefined)?.toMillis?.();
+    if (!data.expiresAt && typeof startedAt === 'number' && now - startedAt >= ABANDONED_JOURNEY_MS) {
+      await docSnap.ref.update({ status: 'ended', endedAt: admin.firestore.FieldValue.serverTimestamp() });
+      closed++;
+    }
+  }
+  logger.info('retention done', { deleted: old.size, closed });
+});

@@ -36,7 +36,7 @@ cd android
 
 ## Gizlilik Politikası
 
-https://kadirmanes.github.io/golge_arkadas/privacy-policy.html
+https://kadirmanes.github.io/Guardly/privacy-policy.html
 
 ## Lisans
 

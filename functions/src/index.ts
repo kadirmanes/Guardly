@@ -5,7 +5,7 @@ import { Resend } from 'resend';
 
 admin.initializeApp();
 
-export { journeySentinel } from './sentinel';
+export { journeySentinel, journeyRetention } from './sentinel';
 
 const resendApiKey = defineSecret('RESEND_API_KEY');
 // Resend'de doğrulanmış alan adından gönderici, ör. "Guardly <bildirim@alanadiniz.com>".

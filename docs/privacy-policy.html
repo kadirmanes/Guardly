@@ -17,56 +17,64 @@
 <body>
 
 <h1>Guardly Gizlilik Politikası</h1>
-<p class="updated">Son güncelleme: 18 Nisan 2026</p>
+<p class="updated">Son güncelleme: 13 Aralık 2026</p>
 
-<p>Guardly ("uygulama"), kullanıcıların güvenliğini korumayı amaçlayan bir kişisel güvenlik yardımcısıdır. Bu politika, uygulamanın hangi verileri topladığını, nasıl kullandığını ve nasıl koruduğunu açıklar.</p>
+<p>Guardly ("uygulama"), yolculuk sırasında kullanıcının güvendiği kişilerle konumunu paylaşan ve acil durumda onlara haber veren bir kişisel güvenlik uygulamasıdır. Bu politika hangi verileri topladığımızı, nasıl kullandığımızı, ne kadar sakladığımızı ve nasıl silebileceğinizi açıklar.</p>
 
-<h2>1. Toplanan Veriler</h2>
+<h2>1. Toplanan veriler</h2>
 <ul>
-  <li><strong>Konum:</strong> Yolculuk sırasında anlık konum bilgisi toplanır ve yalnızca seçilen acil durum kişileriyle paylaşılır.</li>
-  <li><strong>Ses kaydı:</strong> Acil durum tetiklendiğinde kısa süreli (10 saniyelik) ses kaydı alınır ve Firebase Storage'a şifreli biçimde yüklenir.</li>
-  <li><strong>Kamera:</strong> Kanıt kaydı özelliği için kullanıcı onayıyla erişilir.</li>
-  <li><strong>Hesap bilgileri:</strong> Google ile giriş yapıldığında ad, e-posta adresi ve profil fotoğrafı alınır.</li>
-  <li><strong>Cihaz bilgisi:</strong> Pil seviyesi gibi sistem verileri yalnızca acil durum uyarıları için kullanılır.</li>
+  <li><strong>Hesap bilgileri:</strong> ad, e-posta adresi ve kullanıcı kimliği (e-posta veya Google ile giriş). İsteğe bağlı olarak telefon numarası.</li>
+  <li><strong>Kesin konum:</strong> yalnızca siz bir yolculuk başlattığınızda ve yolculuk bitene kadar. Ekran kilitliyken de toplanır; bu süre boyunca bildirim çubuğunda "Guardly seni koruyor" bildirimi görünür. Yolculuk dışında konum toplanmaz.</li>
+  <li><strong>Ses kaydı:</strong> yalnızca bir acil durum tetiklendiğinde 10 saniyelik ses kaydı alınır.</li>
+  <li><strong>Hareket sensörü:</strong> düşme algılamak için ivmeölçer verisi cihazda işlenir; sunucuya gönderilmez.</li>
+  <li><strong>Pil seviyesi:</strong> yolculuk sırasında izleyicilerinize gösterilir.</li>
+  <li><strong>Bildirim jetonu:</strong> size acil durum bildirimi gönderebilmek için (Firebase Cloud Messaging).</li>
+</ul>
+<p>Kamera, rehber, fotoğraflar veya mesajlarınıza erişmiyoruz. Reklam ya da analitik aracı kullanmıyoruz.</p>
+
+<h2>2. Verilerin kullanım amacı</h2>
+<ul>
+  <li>Yolculuk sırasında konumunuzu ve durumunuzu seçtiğiniz izleyicilere göstermek.</li>
+  <li>Süre dolduğunda, "İyi misin?" kontrolüne yanıt verilmediğinde, düşme algılandığında veya alarm verdiğinizde izleyicilerinize acil bildirim göndermek.</li>
+  <li>Telefonunuz kapansa bile: yolculuk süresi dolup yanıt alınamazsa veya konumunuz 15 dakika gelmezse sunucumuz izleyicilerinize bildirim gönderir.</li>
+  <li>Arkadaşlık isteklerini iletmek (e-posta ile bilgilendirme dahil) ve hesabınızı yönetmek.</li>
 </ul>
 
-<h2>2. Verilerin Kullanım Amacı</h2>
+<h2>3. Kimlerle paylaşılır?</h2>
+<p>Konumunuz, durumunuz ve ses kaydınız <strong>yalnızca sizin eklediğiniz ve isteğinizi kabul etmiş izleyicilerle</strong>, yalnızca yolculuk sırasında paylaşılır. Verileriniz satılmaz, reklam amacıyla kullanılmaz. Hizmeti sunmak için şu altyapı sağlayıcıları kullanılır:</p>
 <ul>
-  <li>Acil durum bildirimlerini seçilen kişilere iletmek</li>
-  <li>Yolculuk süresince konumu Firestore'da güncellemek</li>
-  <li>Ses kanıtını acil durum kişileriyle paylaşmak</li>
-  <li>Uygulama oturumunu yönetmek</li>
+  <li><strong>Google Firebase</strong>: kimlik doğrulama, veritabanı, dosya depolama, bildirim ve zamanlanmış sunucu işlevleri.</li>
+  <li><strong>Vercel</strong>: bildirim ve hesap silme API'si.</li>
+  <li><strong>Resend</strong>: arkadaşlık isteği e-postaları.</li>
 </ul>
 
-<h2>3. Veri Paylaşımı</h2>
-<p>Veriler hiçbir reklam ağıyla, analitik şirketiyle veya üçüncü taraflarla paylaşılmaz. Yalnızca şu alt işlemciler kullanılır:</p>
+<h2>4. Saklama süresi</h2>
+<p>Yolculuk kayıtları (konum dahil) ve ses kayıtları yolculuk başlangıcından <strong>30 gün sonra otomatik olarak silinir</strong>. Hesap bilgileriniz hesabınızı silene kadar saklanır.</p>
+
+<h2>5. Hesabınızı ve verilerinizi silme</h2>
+<p>Uygulamada <strong>Profil &gt; "Hesabımı ve verilerimi sil"</strong> adımıyla hesabınızı, yolculuklarınızı, ses kayıtlarınızı ve arkadaş bağlantılarınızı anında ve kalıcı olarak silebilirsiniz. Uygulamaya erişemiyorsanız <a href="delete-account.html">hesap silme sayfasındaki</a> adımları izleyin.</p>
+
+<h2>6. İzinler</h2>
 <ul>
-  <li><strong>Google Firebase</strong> — kimlik doğrulama, veritabanı, dosya depolama ve push bildirim altyapısı</li>
-  <li><strong>Vercel</strong> — bildirim API endpoint'i</li>
+  <li><strong>Konum:</strong> yolculuk sırasında canlı konum paylaşımı.</li>
+  <li><strong>Ön plan hizmeti (konum):</strong> ekran kilitliyken korumanın sürmesi; yalnızca yolculuk boyunca, görünür bir bildirimle çalışır.</li>
+  <li><strong>Mikrofon:</strong> acil durumda 10 saniyelik ses kaydı.</li>
+  <li><strong>Bildirimler:</strong> acil durum bildirimleri ve hatırlatmalar.</li>
 </ul>
 
-<h2>4. Veri Saklama</h2>
-<p>Yolculuk verileri ve ses kayıtları yolculuk tamamlandıktan sonra 30 gün içinde otomatik olarak silinir. Kullanıcı hesabı silindiğinde tüm kişisel veriler kalıcı olarak kaldırılır.</p>
+<h2>7. Güvenlik</h2>
+<p>Tüm veriler HTTPS üzerinden şifreli iletilir. Veritabanı ve dosya erişimi güvenlik kurallarıyla sınırlandırılmıştır: profilinizi yalnızca siz ve onaylı arkadaşlarınız, yolculuğunuzu yalnızca siz ve seçtiğiniz izleyiciler görebilir.</p>
 
-<h2>5. İzinler</h2>
-<ul>
-  <li><strong>Konum (ACCESS_FINE_LOCATION):</strong> Yolculuk sırasında acil durum konumunu iletmek için</li>
-  <li><strong>Mikrofon (RECORD_AUDIO):</strong> Acil durum ses kanıtı için</li>
-  <li><strong>Kamera (CAMERA):</strong> Video kanıtı için</li>
-  <li><strong>Bildirimler (POST_NOTIFICATIONS):</strong> Acil durum uyarıları için</li>
-</ul>
-<p>Tüm izinler yalnızca ilgili özellik kullanıldığında ve kullanıcı onayıyla istenir.</p>
-
-<h2>6. Güvenlik</h2>
-<p>Tüm veriler HTTPS üzerinden iletilir. Firebase güvenlik kuralları, verilerin yalnızca yetkili kullanıcılar tarafından okunmasını ve yazılmasını sağlar. Ses kayıtları Firebase Storage'da erişim denetimli olarak saklanır.</p>
-
-<h2>7. Çocukların Gizliliği</h2>
+<h2>8. Çocukların gizliliği</h2>
 <p>Guardly 13 yaşın altındaki çocuklara yönelik değildir ve bu yaş grubundan bilerek veri toplanmaz.</p>
 
-<h2>8. Değişiklikler</h2>
-<p>Bu politika güncellendiğinde "Son güncelleme" tarihi değiştirilir. Önemli değişikliklerde uygulama içi bildirim gönderilir.</p>
+<h2>9. Önemli not</h2>
+<p>Guardly bir acil çağrı hizmeti değildir. Hayati tehlike durumunda 112'yi arayın.</p>
 
-<h2>9. İletişim</h2>
+<h2>10. Değişiklikler</h2>
+<p>Bu politika güncellendiğinde "Son güncelleme" tarihi değiştirilir.</p>
+
+<h2>11. İletişim</h2>
 <p>Gizlilikle ilgili sorularınız için: <a href="mailto:kadirmanes@gmail.com">kadirmanes@gmail.com</a></p>
 
 </body>
