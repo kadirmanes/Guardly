@@ -19,6 +19,7 @@ import FakeCallOverlay from '../components/FakeCallOverlay';
 import { App as CapApp } from '@capacitor/app';
 import { Device } from '@capacitor/device';
 import { uploadEmergencyAudio } from '../firebase/firestore';
+import { postApi } from '../lib/api';
 
 interface Props {
   onNavigate: (screen: Screen) => void;
@@ -160,19 +161,12 @@ export default function ProtectedScreen({ onNavigate }: Props) {
     const locStr = location ? `https://maps.google.com/?q=${location.latitude},${location.longitude}` : '';
     try {
       const idToken = await currentUser.getIdToken();
-      await fetch('/api/send-notification', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({
-          tokens: appContacts.map(c => c.fcmToken as string),
-          title: `ACIL: ${currentUser?.displayName ?? 'Bir kisi'} yardim istiyor!`,
-          body: `${reason}${locStr ? ` Konum: ${locStr}` : ''}`,
-          journeyId,
-          data: { reason, location: locStr },
-        }),
+      await postApi('/api/send-notification', idToken, {
+        tokens: appContacts.map(c => c.fcmToken as string),
+        title: `ACIL: ${currentUser?.displayName ?? 'Bir kisi'} yardim istiyor!`,
+        body: `${reason}${locStr ? ` Konum: ${locStr}` : ''}`,
+        journeyId,
+        data: { reason, location: locStr },
       });
     } catch (error) {
       console.error('[ProtectedScreen] Notification send failed', error);

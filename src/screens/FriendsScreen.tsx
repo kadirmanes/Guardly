@@ -10,10 +10,14 @@ import {
   subscribeToPendingSentRequests,
   sendWatchRequest,
   respondToWatchRequest,
-  getUserByEmail,
+  lookupUserByEmail,
   getUsersByIds,
 } from '../firebase/firestore';
+import type { UserLookupResult } from '../firebase/firestore';
 import type { WatchRequest, WatchRelationship, AppUser, Screen } from '../types';
+
+// Aramada bulunan kullanıcı: sunucu yalnızca uid + ad döner, e-posta aranan değerdir.
+type FoundUser = UserLookupResult & { email: string };
 
 interface Props {
   onNavigate: (screen: Screen) => void;
@@ -34,7 +38,7 @@ export default function FriendsScreen({ onNavigate }: Props) {
   // Arama paneli
   const [showSearch, setShowSearch] = useState(false);
   const [emailInput, setEmailInput] = useState('');
-  const [searchResult, setSearchResult] = useState<AppUser | null | 'not_found'>(null);
+  const [searchResult, setSearchResult] = useState<FoundUser | null | 'not_found'>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [sendingTo, setSendingTo] = useState<string | null>(null);
   const [respondingTo, setRespondingTo] = useState<string | null>(null);
@@ -79,7 +83,8 @@ export default function FriendsScreen({ onNavigate }: Props) {
     setSearchLoading(true);
     setSearchResult(null);
     try {
-      const user = await getUserByEmail(email);
+      const found = await lookupUserByEmail(email);
+      const user: FoundUser | null = found ? { ...found, email } : null;
       if (!user || user.uid === currentUser?.uid) {
         setSearchResult('not_found');
       } else {
@@ -98,7 +103,7 @@ export default function FriendsScreen({ onNavigate }: Props) {
     }
   };
 
-  const handleSendRequest = async (user: AppUser) => {
+  const handleSendRequest = async (user: FoundUser) => {
     if (!currentUser) return;
     setSendingTo(user.uid);
     try {
@@ -106,7 +111,8 @@ export default function FriendsScreen({ onNavigate }: Props) {
         currentUser.uid,
         currentUser.email ?? '',
         currentUser.displayName ?? currentUser.email ?? 'Kullanıcı',
-        user.email ?? ''
+        user,
+        user.email
       );
       setSearchResult(null);
       setEmailInput('');
@@ -207,11 +213,11 @@ export default function FriendsScreen({ onNavigate }: Props) {
                     </div>
                   </div>
                   <button
-                    onClick={() => handleSendRequest(searchResult as AppUser)}
-                    disabled={sendingTo === (searchResult as AppUser).uid}
+                    onClick={() => handleSendRequest(searchResult as FoundUser)}
+                    disabled={sendingTo === (searchResult as FoundUser).uid}
                     className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 flex-shrink-0 ml-2"
                   >
-                    {sendingTo === (searchResult as AppUser).uid ? (
+                    {sendingTo === (searchResult as FoundUser).uid ? (
                       <div className="w-3 h-3 border-2 border-zinc-950/30 border-t-zinc-950 rounded-full animate-spin" />
                     ) : (
                       <><UserPlus className="w-3 h-3" /> İstek Gönder</>
