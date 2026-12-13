@@ -9,9 +9,9 @@
  *   GOOGLE_APPLICATION_CREDENTIALS=/yol/service-account.json node scripts/migrate-watch-relationships.js          # deneme (yazmaz)
  *   GOOGLE_APPLICATION_CREDENTIALS=/yol/service-account.json node scripts/migrate-watch-relationships.js --apply  # uygular
  *
- * Eski belgeler silinmez; yalnızca yeni kimlikli kopyaları oluşturulur
- * (legacyId alanı eski belgeyi gösterir). Kontrol ettikten sonra eskileri
- * Firebase konsolundan silebilirsiniz.
+ * Her eski belge yeni kimlikle kopyalanır (legacyId alanı eski kimliği tutar) ve
+ * kopya yazıldıktan sonra eski belge silinir; böylece listelerde çift kayıt
+ * görünmez. Aynı çift için birden fazla eski belge varsa fazlalar da silinir.
  */
 const admin = require('firebase-admin');
 
@@ -24,7 +24,9 @@ async function main() {
   let created = 0;
   let alreadyOk = 0;
   let skipped = 0;
+  let removed = 0;
   const writer = db.bulkWriter();
+  const toDelete = [];
   const seen = new Set(snap.docs.map((d) => d.id));
 
   for (const d of snap.docs) {
@@ -40,7 +42,9 @@ async function main() {
       continue;
     }
     if (seen.has(newId)) {
-      alreadyOk++;
+      // Bu çift için yeni kimlikli belge zaten var (veya bu çalıştırmada oluşturuluyor): eskiyi kaldır.
+      console.log(`${apply ? 'Silinecek' : '[deneme] silinecek'} (çift kayıt) ${d.id}`);
+      toDelete.push({ ref: d.ref, newId });
       continue;
     }
     seen.add(newId);
@@ -55,11 +59,27 @@ async function main() {
         legacyId: d.id,
       });
     }
+    toDelete.push({ ref: d.ref, newId });
     created++;
   }
 
   await writer.close();
-  console.log(`\nToplam: ${snap.size} | yeni: ${created} | zaten uygun: ${alreadyOk} | atlanan: ${skipped}`);
+
+  // 2. aşama: eski belgeyi yalnızca yeni kimlikli kopyası gerçekten varsa sil.
+  if (apply) {
+    for (const { ref, newId } of toDelete) {
+      const copy = await db.collection('watchRelationships').doc(newId).get();
+      if (copy.exists) {
+        await ref.delete();
+        removed++;
+      } else {
+        console.warn(`Silinmedi (kopya bulunamadı): ${ref.id}`);
+      }
+    }
+  } else {
+    removed = toDelete.length;
+  }
+  console.log(`\nToplam: ${snap.size} | yeni: ${created} | silinen eski: ${removed} | zaten uygun: ${alreadyOk} | atlanan: ${skipped}`);
   if (!apply) console.log('Deneme modu: hiçbir şey yazılmadı. Uygulamak için --apply ekleyin.');
 }
 
