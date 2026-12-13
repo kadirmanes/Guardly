@@ -61,6 +61,8 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx cap sync android
+      # gradle.properties yerel Windows JDK yolunu içeriyor; CI'da runner'ın JDK'sı kullanılsın.
+      - run: sed -i '/^org.gradle.java.home=/d' android/gradle.properties
       - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
         working-directory: android
       - uses: actions/upload-artifact@v4
